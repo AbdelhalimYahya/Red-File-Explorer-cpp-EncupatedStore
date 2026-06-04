@@ -1,0 +1,247 @@
+@startuml architecture
+!theme plain
+skinparam componentStyle rectangle
+
+title Red Text Editor - Architecture Diagram
+
+package "Core" {
+    class Editor {
+        +handle_key(int key)
+        +should_close() bool
+        +close()
+        +backspace()
+        +delete_char()
+        +newline()
+        +insert_char(char c)
+        +move_left()
+        +move_right()
+        +move_up()
+        +move_down()
+        +change_mode(unique_ptr<Mode>)
+        +save_buffer()
+        -m_buffers: vector<unique_ptr<IBuffer>>
+        -m_buffer_idx: size_t
+        -m_cursor: Cursor*
+        -m_mode: unique_ptr<Mode>
+        -m_top_row: size_t
+        -m_should_close: bool
+    }
+
+    class Renderer {
+        +render(Editor&)
+        -draw_gutter(size_t, bool)
+        -draw_text(size_t)
+        -draw_bar_below()
+        -draw_cmd_line()
+        -m_editor: Editor*
+    }
+
+    class Terminal {
+        +read_key() int
+        +get_height() int
+        +set_cursor_shape(CursorShape)
+        -get_instance() Terminal&
+        -m_instance: Terminal& (singleton)
+    }
+}
+
+package "Modes" {
+    abstract class Mode {
+        +{abstract} get_name() string
+        +{abstract} map_action(int key) unique_ptr<IAction>
+        +get_cursor_shape() CursorShape
+    }
+
+    class NormalMode {
+        +map_action(int key) unique_ptr<IAction>
+        -map_key_action(int key) unique_ptr<IAction>
+        -map_motion(int key) unique_ptr<IMotion>
+        -map_operator_action(EditOperator, unique_ptr<IMotion>) unique_ptr<IAction>
+        -m_count: size_t
+        -m_pending_edit_operator: EditOperator
+    }
+
+    class InsertMode {
+        +get_name() string
+        +map_action(int key) unique_ptr<IAction>
+    }
+
+    class CommandMode {
+        +get_name() string
+        +map_action(int key) unique_ptr<IAction>
+    }
+
+    Mode <|-- NormalMode
+    Mode <|-- InsertMode
+    Mode <|-- CommandMode
+}
+
+package "Buffers" {
+    abstract class IBuffer {
+        +{abstract} line(int row) string_view
+        +{abstract} line_count() int
+        +{abstract} get_name() string
+        #m_cursor: Cursor
+    }
+
+    abstract class IEditBuffer {
+        +{abstract} insert_char(int, int, char)
+        +{abstract} erase_char(int, int)
+        +{abstract} insert_newline(int, int)
+        +{abstract} erase_line(int)
+        +{abstract} append_to(int, string_view)
+    }
+
+    abstract class ISaveableBuffer {
+        +{abstract} save()
+    }
+
+    abstract class ISelectableBuffer {
+        +{abstract} select(Editor&)
+    }
+
+    class TextBuffer {
+        +TextBuffer(unique_ptr<IBufferSource>)
+        +insert_char(int, int, char)
+        +erase_char(int, int)
+        +insert_newline(int, int)
+        +erase_line(int)
+        +save()
+        -m_lines: vector<string>
+        -m_source: unique_ptr<IBufferSource>
+    }
+
+    class DirectoryBuffer {
+        +DirectoryBuffer(fs::path)
+        +line(int row) string_view
+        +line_count() int
+        +get_name() string
+    }
+
+    IBuffer <|-- TextBuffer
+    IBuffer <|-- DirectoryBuffer
+    IEditBuffer <|-- TextBuffer
+    ISaveableBuffer <|-- TextBuffer
+}
+
+package "Buffer Sources" {
+    abstract class IBufferSource {
+        +{abstract} write(string_view)
+        +{abstract} read() string
+        +{abstract} get_buffer_name() string
+    }
+
+    class FileBufferSource {
+        +FileBufferSource(fs::path)
+        +write(string_view)
+        +read() string
+        +get_buffer_name() string
+    }
+
+    class MemoryBufferSource {
+        +write(string_view)
+        +read() string
+        +get_buffer_name() string
+    }
+
+    IBufferSource <|-- FileBufferSource
+    IBufferSource <|-- MemoryBufferSource
+}
+
+package "Actions" {
+    abstract class IAction {
+        +{abstract} execute(Editor&)
+    }
+
+    class InsertCharAction
+    class BackspaceAction
+    class DeleteCharAction
+    class NewlineAction
+    class MoveMotionAction
+    class ChangeToModeAction
+    class SaveBufferAction
+    class CloseAction
+
+    IAction <|-- InsertCharAction
+    IAction <|-- BackspaceAction
+    IAction <|-- DeleteCharAction
+    IAction <|-- NewlineAction
+    IAction <|-- MoveMotionAction
+    IAction <|-- ChangeToModeAction
+    IAction <|-- SaveBufferAction
+    IAction <|-- CloseAction
+}
+
+package "Motions" {
+    abstract class IMotion {
+        +{abstract} execute(Editor&)
+    }
+
+    class UpMotion
+    class DownMotion
+    class LeftMotion
+    class RightMotion
+    class LineStartMotion
+    class LineEndMotion
+
+    IMotion <|-- UpMotion
+    IMotion <|-- DownMotion
+    IMotion <|-- LeftMotion
+    IMotion <|-- RightMotion
+    IMotion <|-- LineStartMotion
+    IMotion <|-- LineEndMotion
+}
+
+package "Command Line" {
+    class CommandLineController {
+        +activate()
+        +deactivate()
+        +is_active() bool
+        +insert_char(char)
+        +backspace()
+        +move_left()
+        +move_right()
+        +command() string_view
+        +cursor_col() int
+        -m_command: string
+        -m_cursor_col: int
+        -m_is_active: bool
+    }
+
+    class CommandLineParser {
+        +parse() optional<ParsedCommand>
+        -m_input: string
+    }
+
+    class ParsedCommand {
+        +type: CommandType
+        +args: vector<string>
+    }
+
+    enum CommandType {
+        Write
+        Quit
+        Open
+        OpenExplorer
+        WriteAll
+        WriteQuit
+        QuitAll
+    }
+}
+
+Editor --> Mode : uses
+Editor --> IBuffer : manages
+Editor --> Renderer : renders with
+Editor --> Terminal : reads input
+Editor --> CommandLineController : command line
+Editor --> Cursor : cursor position
+
+Renderer --> Terminal : draws to
+Renderer --> Editor : displays
+
+NormalMode --> IMotion : creates
+NormalMode --> IAction : creates
+
+TextBuffer --> IBufferSource : uses
+
+@enduml
